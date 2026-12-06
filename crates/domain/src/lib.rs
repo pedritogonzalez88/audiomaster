@@ -7,6 +7,7 @@ pub mod crossfade;
 pub mod entities;
 pub mod errors;
 pub mod scheduler;
+pub mod template;
 pub mod traffic;
 
 pub use crossfade::{equal_power_gains, linear_gains, GainCurve};
@@ -17,4 +18,5 @@ pub use errors::DomainError;
 pub use scheduler::{
     Daypart, Recurrence, ScheduleActionKind, ScheduleEvent, ScheduleEventKind, ScheduleStatus,
 };
+pub use template::{PlaylistTemplate, SlotKind, TemplateSlot};
 pub use traffic::{AdCampaign, AdSpot};

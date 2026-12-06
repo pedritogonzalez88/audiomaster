@@ -8,6 +8,7 @@ pub mod library;
 pub mod ports;
 pub mod rotation;
 pub mod scheduler;
+pub mod template;
 pub mod traffic;
 
 pub use errors::{AppError, AppResult};
@@ -18,4 +19,5 @@ pub use ports::{
 };
 pub use rotation::{RotationEngine, RotationRule};
 pub use scheduler::SchedulerRuntime;
+pub use template::{GeneratedPlaylist, TemplateGenerator};
 pub use traffic::{TrafficContext, TrafficPlanner};

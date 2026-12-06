@@ -45,8 +45,16 @@ Estado: **en progreso** (primer incremento).
 - `application/src/traffic.rs`: `TrafficPlanner::compile_break` (campañas
   elegibles, topes, prioridad, máximo de spots) + tests.
 
+## Incremento 5 — generador de playlists por plantilla
+
+- `domain/src/template.rs`: `SlotKind`, `TemplateSlot` (music/jingle/ad/generated)
+  y `PlaylistTemplate`.
+- `application/src/template.rs`: `TemplateGenerator::generate` materializa los
+  slots con el motor de rotación, evita duplicados dentro de la plantilla y
+  reporta los segmentos generados.
+
 ## Validación
 
-- `cargo test --workspace`: 72 tests, 0 fallos.
+- `cargo test --workspace`: 78 tests, 0 fallos.
 - `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all --check`: OK.
 - `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm run build`: OK.
