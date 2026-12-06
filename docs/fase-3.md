@@ -38,8 +38,15 @@ Estado: **en progreso** (primer incremento).
   determinista (LCG con semilla), exclusión por separación y tope horario.
 - Tests: filtros, separación, max/hora, sin elegibles y determinismo con semilla.
 
+## Incremento 4 — tráfico (campañas y compilación de tandas)
+
+- `domain/src/traffic.rs`: `AdCampaign` (vigencia, prioridad, topes hora/día) y
+  `AdSpot`.
+- `application/src/traffic.rs`: `TrafficPlanner::compile_break` (campañas
+  elegibles, topes, prioridad, máximo de spots) + tests.
+
 ## Validación
 
-- `cargo test --workspace`: 66 tests, 0 fallos.
+- `cargo test --workspace`: 72 tests, 0 fallos.
 - `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all --check`: OK.
 - `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm run build`: OK.

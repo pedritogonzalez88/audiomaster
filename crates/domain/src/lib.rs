@@ -7,6 +7,7 @@ pub mod crossfade;
 pub mod entities;
 pub mod errors;
 pub mod scheduler;
+pub mod traffic;
 
 pub use crossfade::{equal_power_gains, linear_gains, GainCurve};
 pub use entities::{
@@ -16,3 +17,4 @@ pub use errors::DomainError;
 pub use scheduler::{
     Daypart, Recurrence, ScheduleActionKind, ScheduleEvent, ScheduleEventKind, ScheduleStatus,
 };
+pub use traffic::{AdCampaign, AdSpot};

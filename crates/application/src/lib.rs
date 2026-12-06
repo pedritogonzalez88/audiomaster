@@ -8,6 +8,7 @@ pub mod library;
 pub mod ports;
 pub mod rotation;
 pub mod scheduler;
+pub mod traffic;
 
 pub use errors::{AppError, AppResult};
 pub use library::{Category, ImportSummary, LibraryQuery, LibraryService, ProbedMedia};
@@ -17,3 +18,4 @@ pub use ports::{
 };
 pub use rotation::{RotationEngine, RotationRule};
 pub use scheduler::SchedulerRuntime;
+pub use traffic::{TrafficContext, TrafficPlanner};
