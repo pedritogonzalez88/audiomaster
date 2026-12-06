@@ -11,6 +11,7 @@ import type {
   LibraryQuery,
   PlayoutSnapshot,
   RecoverySnapshot,
+  ScheduleEvent,
   TransportCommand,
 } from "../types";
 import * as mock from "./mock";
@@ -88,6 +89,10 @@ function mockCall<T>(command: string, args?: Record<string, unknown>): Promise<T
       return Promise.resolve(mock.mockDspParams() as T);
     case "set_dsp_params":
       return Promise.resolve(undefined as T);
+    case "schedule_list":
+      return Promise.resolve(mock.mockScheduleList() as T);
+    case "schedule_create":
+      return Promise.resolve(mock.mockScheduleCreate() as T);
     case "set_loop":
       return Promise.resolve(mock.mockSetLoop(Boolean(args?.enabled)) as T);
     case "stop_cart":
@@ -132,6 +137,9 @@ export const api = {
   listInputDevices: () => call<string[]>("list_input_devices"),
   getDspParams: () => call<DspParams>("get_dsp_params"),
   setDspParams: (params: DspParams) => call<void>("set_dsp_params", { params }),
+  scheduleList: () => call<ScheduleEvent[]>("schedule_list"),
+  scheduleCreate: (assetId: number, startUtcMs: number, endUtcMs?: number | null) =>
+    call<ScheduleEvent>("schedule_create", { assetId, startUtcMs, endUtcMs }),
   seek: (positionMs: number) => call<PlayoutSnapshot>("seek_playout", { positionMs }),
   recoveryStatus: () => call<RecoverySnapshot | null>("recovery_status"),
   restoreRecovery: (snapshot: RecoverySnapshot) =>

@@ -1,7 +1,11 @@
 use application::{
     AppResult, AuditRepository, Category, LibraryQuery, MediaRepository, PlayLogStart, ProbedMedia,
+    SchedulerRepository,
 };
-use domain::{AssetKind, CuePoints, MediaAsset};
+use domain::{
+    AssetKind, CuePoints, MediaAsset, ScheduleActionKind, ScheduleEvent, ScheduleEventKind,
+    ScheduleStatus,
+};
 use parking_lot::Mutex;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use std::path::{Path, PathBuf};
@@ -495,6 +499,174 @@ impl AuditRepository for Database {
     }
 }
 
+fn event_kind_str(kind: ScheduleEventKind) -> &'static str {
+    match kind {
+        ScheduleEventKind::At => "AT",
+        ScheduleEventKind::Recurring => "RECURRING",
+        ScheduleEventKind::Dtmf => "DTMF",
+        ScheduleEventKind::Manual => "MANUAL",
+        ScheduleEventKind::Api => "API",
+    }
+}
+
+fn parse_event_kind(value: &str) -> ScheduleEventKind {
+    match value {
+        "RECURRING" => ScheduleEventKind::Recurring,
+        "DTMF" => ScheduleEventKind::Dtmf,
+        "MANUAL" => ScheduleEventKind::Manual,
+        "API" => ScheduleEventKind::Api,
+        _ => ScheduleEventKind::At,
+    }
+}
+
+fn action_kind_str(kind: ScheduleActionKind) -> &'static str {
+    match kind {
+        ScheduleActionKind::PlayAsset => "PLAY_ASSET",
+        ScheduleActionKind::PlayPlaylist => "PLAY_PLAYLIST",
+        ScheduleActionKind::PlayCommand => "RUN_COMMAND",
+        ScheduleActionKind::StartRelay => "RELAY_ON",
+        ScheduleActionKind::StopCurrent => "STOP",
+        ScheduleActionKind::InsertBreak => "PLAY_AD_BREAK",
+    }
+}
+
+fn parse_action_kind(value: &str) -> ScheduleActionKind {
+    match value {
+        "PLAY_PLAYLIST" => ScheduleActionKind::PlayPlaylist,
+        "RUN_COMMAND" => ScheduleActionKind::PlayCommand,
+        "RELAY_ON" => ScheduleActionKind::StartRelay,
+        "STOP" => ScheduleActionKind::StopCurrent,
+        "PLAY_AD_BREAK" => ScheduleActionKind::InsertBreak,
+        _ => ScheduleActionKind::PlayAsset,
+    }
+}
+
+fn status_str(status: ScheduleStatus) -> &'static str {
+    match status {
+        ScheduleStatus::Scheduled => "SCHEDULED",
+        ScheduleStatus::Armed => "ARMED",
+        ScheduleStatus::Fired => "FIRED",
+        ScheduleStatus::Done => "DONE",
+        ScheduleStatus::Missed => "MISSED",
+        ScheduleStatus::Skipped => "SKIPPED",
+    }
+}
+
+fn parse_status(value: &str) -> ScheduleStatus {
+    match value {
+        "ARMED" => ScheduleStatus::Armed,
+        "FIRED" => ScheduleStatus::Fired,
+        "DONE" => ScheduleStatus::Done,
+        "MISSED" => ScheduleStatus::Missed,
+        "SKIPPED" => ScheduleStatus::Skipped,
+        _ => ScheduleStatus::Scheduled,
+    }
+}
+
+impl SchedulerRepository for Database {
+    fn insert_event(&self, event: &ScheduleEvent) -> AppResult<i64> {
+        let connection = self.connection.lock();
+        let now = chrono::Utc::now().timestamp_millis();
+        connection
+            .execute(
+                "INSERT INTO schedule_events (
+                    station_id, name, trigger_kind, at_utc_ms, recurrence_json,
+                    daypart_id, priority, is_active, created_at, updated_at,
+                    status, end_utc_ms
+                 ) VALUES (?1, ?2, ?3, ?4, NULL, ?5, ?6, 1, ?7, ?7, ?8, ?9)",
+                params![
+                    event.station_id,
+                    format!("Event {}", event.id),
+                    event_kind_str(event.kind),
+                    event.start_utc_ms,
+                    event.daypart_id,
+                    event.priority,
+                    now,
+                    status_str(event.status),
+                    event.end_utc_ms,
+                ],
+            )
+            .map_err(repo_error)?;
+        let event_id = connection.last_insert_rowid();
+        let payload = serde_json::json!({
+            "assetId": event.asset_id,
+            "playlistId": event.playlist_id,
+            "command": event.command,
+        });
+        connection
+            .execute(
+                "INSERT INTO schedule_actions (event_id, position, action_kind, payload_json)
+                 VALUES (?1, 0, ?2, ?3)",
+                params![event_id, action_kind_str(event.action), payload.to_string()],
+            )
+            .map_err(repo_error)?;
+        Ok(event_id)
+    }
+
+    fn list_events(&self, station_id: i64) -> AppResult<Vec<ScheduleEvent>> {
+        let connection = self.connection.lock();
+        let mut statement = connection
+            .prepare(
+                "SELECT e.id, e.station_id, e.trigger_kind, e.at_utc_ms, e.daypart_id,
+                        e.priority, e.status, e.end_utc_ms,
+                        a.action_kind, a.payload_json
+                   FROM schedule_events e
+                   LEFT JOIN schedule_actions a
+                     ON a.event_id = e.id AND a.position = 0
+                  WHERE e.station_id = ?1 AND e.is_active = 1
+                  ORDER BY e.at_utc_ms ASC",
+            )
+            .map_err(repo_error)?;
+
+        let rows = statement
+            .query_map([station_id], |row| {
+                let payload_json: Option<String> = row.get(9)?;
+                let payload: serde_json::Value = payload_json
+                    .as_deref()
+                    .and_then(|raw| serde_json::from_str(raw).ok())
+                    .unwrap_or(serde_json::Value::Null);
+                Ok(ScheduleEvent {
+                    id: row.get(0)?,
+                    station_id: row.get(1)?,
+                    kind: parse_event_kind(&row.get::<_, String>(2)?),
+                    action: parse_action_kind(
+                        &row.get::<_, Option<String>>(8)?
+                            .unwrap_or_else(|| "PLAY_ASSET".into()),
+                    ),
+                    asset_id: payload.get("assetId").and_then(|v| v.as_i64()),
+                    playlist_id: payload.get("playlistId").and_then(|v| v.as_i64()),
+                    command: payload
+                        .get("command")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.to_string()),
+                    priority: row.get(5)?,
+                    daypart_id: row.get(4)?,
+                    start_utc_ms: row.get::<_, Option<i64>>(3)?.unwrap_or(0),
+                    end_utc_ms: row.get(7)?,
+                    status: parse_status(&row.get::<_, String>(6)?),
+                })
+            })
+            .map_err(repo_error)?;
+
+        rows.collect::<Result<Vec<_>, _>>().map_err(repo_error)
+    }
+
+    fn update_status(&self, id: i64, status: ScheduleStatus) -> AppResult<()> {
+        let connection = self.connection.lock();
+        connection
+            .execute(
+                "UPDATE schedule_events SET status = ?1, updated_at = ?2 WHERE id = ?3",
+                params![
+                    status_str(status),
+                    chrono::Utc::now().timestamp_millis(),
+                    id
+                ],
+            )
+            .map_err(repo_error)?;
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -657,6 +829,38 @@ mod tests {
             })
             .unwrap();
         assert!(deleted.is_empty());
+    }
+
+    #[test]
+    fn scheduler_insert_and_list() {
+        use application::SchedulerRepository;
+        use domain::{ScheduleActionKind, ScheduleEvent, ScheduleEventKind, ScheduleStatus};
+        let db = Database::open_in_memory().unwrap();
+        let event = ScheduleEvent {
+            id: 0,
+            station_id: 1,
+            kind: ScheduleEventKind::At,
+            action: ScheduleActionKind::PlayAsset,
+            asset_id: Some(42),
+            playlist_id: None,
+            command: None,
+            priority: 100,
+            daypart_id: None,
+            start_utc_ms: 1_000,
+            end_utc_ms: Some(2_000),
+            status: ScheduleStatus::Scheduled,
+        };
+        let id = db.insert_event(&event).unwrap();
+        assert!(id > 0);
+        let listed = db.list_events(1).unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].asset_id, Some(42));
+        assert_eq!(listed[0].start_utc_ms, 1_000);
+        assert_eq!(listed[0].status, ScheduleStatus::Scheduled);
+
+        db.update_status(id, ScheduleStatus::Done).unwrap();
+        let listed = db.list_events(1).unwrap();
+        assert_eq!(listed[0].status, ScheduleStatus::Done);
     }
 
     #[test]

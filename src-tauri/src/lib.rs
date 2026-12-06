@@ -259,6 +259,38 @@ pub struct TelemetryPayload {
     pub underruns: u64,
 }
 
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ScheduleEventDto {
+    pub id: i64,
+    pub kind: String,
+    pub action: String,
+    pub asset_id: Option<i64>,
+    pub playlist_id: Option<i64>,
+    pub command: Option<String>,
+    pub priority: i32,
+    pub start_utc_ms: i64,
+    pub end_utc_ms: Option<i64>,
+    pub status: String,
+}
+
+impl From<domain::ScheduleEvent> for ScheduleEventDto {
+    fn from(event: domain::ScheduleEvent) -> Self {
+        Self {
+            id: event.id,
+            kind: format!("{:?}", event.kind).to_uppercase(),
+            action: format!("{:?}", event.action).to_uppercase(),
+            asset_id: event.asset_id,
+            playlist_id: event.playlist_id,
+            command: event.command,
+            priority: event.priority,
+            start_utc_ms: event.start_utc_ms,
+            end_utc_ms: event.end_utc_ms,
+            status: format!("{:?}", event.status).to_uppercase(),
+        }
+    }
+}
+
 fn default_limit() -> u32 {
     100
 }
@@ -322,6 +354,8 @@ pub struct AppState {
     clock: Arc<dyn application::Clock>,
     pending_recovery: Arc<Mutex<Option<RecoverySnapshotDto>>>,
     ticks_since_snapshot: Arc<Mutex<u32>>,
+    scheduler: Arc<Mutex<application::SchedulerRuntime>>,
+    last_schedule_eval_ms: Arc<Mutex<i64>>,
     station_name: Arc<str>,
 }
 
@@ -377,6 +411,14 @@ impl AppState {
                     }
                 });
 
+        // Scheduler: load persisted events into the runtime.
+        let mut scheduler = application::SchedulerRuntime::new(30_000);
+        if let Ok(events) = application::SchedulerRepository::list_events(&*database, 1) {
+            for event in events {
+                scheduler.add_event(event);
+            }
+        }
+
         Ok(Self {
             database: database.clone(),
             library,
@@ -388,6 +430,8 @@ impl AppState {
             clock: Arc::new(SystemClock),
             pending_recovery: Arc::new(Mutex::new(pending_recovery)),
             ticks_since_snapshot: Arc::new(Mutex::new(0)),
+            scheduler: Arc::new(Mutex::new(scheduler)),
+            last_schedule_eval_ms: Arc::new(Mutex::new(0)),
             station_name: Arc::from(station_name),
         })
     }
@@ -428,6 +472,7 @@ impl AppState {
         }
         let talk_over = self.engine.snapshot().map(|s| s.talk_over).unwrap_or(false);
         let _ = self.audio.set_talk_over(talk_over);
+        self.run_scheduler();
         self.update_audit();
 
         // Persist a recovery snapshot periodically (every ~5 s) and on track
@@ -551,6 +596,40 @@ impl AppState {
         audio_state.incoming_loaded = None;
 
         self.end_audit("STOPPED", false);
+    }
+
+    /// Closes the audit row when the current track changes or stops. Called from
+    /// the control ticker so every transition is recorded with origin MANUAL.
+    /// Evaluates the scheduler at 2 Hz and materializes fired events into the
+    /// playout queue.
+    fn run_scheduler(&self) {
+        let now = self.clock.now_utc_ms();
+        {
+            let mut last = self.last_schedule_eval_ms.lock();
+            if now - *last < 500 {
+                return;
+            }
+            *last = now;
+        }
+
+        let fired = self.scheduler.lock().evaluate(now);
+        if fired.is_empty() {
+            return;
+        }
+        for event in fired {
+            if let Some(asset_id) = event.asset_id {
+                if let Ok(asset) = self.library.get(asset_id) {
+                    let _ = self.engine.enqueue(asset);
+                }
+            }
+            let _ = application::SchedulerRepository::update_status(
+                &*self.database,
+                event.id,
+                domain::ScheduleStatus::Done,
+            );
+            self.scheduler.lock().mark_done(event.id);
+        }
+        let _ = self.engine.command(application::TransportCommand::Play);
     }
 
     /// Closes the audit row when the current track changes or stops. Called from
@@ -908,6 +987,42 @@ async fn set_dsp_params(
 }
 
 #[tauri::command]
+async fn schedule_list(state: State<'_, AppState>) -> IpcResult<Vec<ScheduleEventDto>> {
+    application::SchedulerRepository::list_events(&*state.database, 1)
+        .map(|events| events.into_iter().map(ScheduleEventDto::from).collect())
+        .map_err(IpcError::from)
+}
+
+#[tauri::command]
+async fn schedule_create(
+    state: State<'_, AppState>,
+    asset_id: i64,
+    start_utc_ms: i64,
+    end_utc_ms: Option<i64>,
+) -> IpcResult<ScheduleEventDto> {
+    let event = domain::ScheduleEvent {
+        id: 0,
+        station_id: 1,
+        kind: domain::ScheduleEventKind::At,
+        action: domain::ScheduleActionKind::PlayAsset,
+        asset_id: Some(asset_id),
+        playlist_id: None,
+        command: None,
+        priority: 100,
+        daypart_id: None,
+        start_utc_ms,
+        end_utc_ms,
+        status: domain::ScheduleStatus::Scheduled,
+    };
+    let id = application::SchedulerRepository::insert_event(&*state.database, &event)
+        .map_err(IpcError::from)?;
+    let mut event = event;
+    event.id = id;
+    state.scheduler.lock().add_event(event.clone());
+    Ok(ScheduleEventDto::from(event))
+}
+
+#[tauri::command]
 async fn toggle_talk_over(state: State<'_, AppState>) -> IpcResult<PlayoutSnapshotDto> {
     let current = state.engine.snapshot().map_err(IpcError::from)?.talk_over;
     state
@@ -1023,6 +1138,8 @@ pub fn run() {
             list_input_devices,
             get_dsp_params,
             set_dsp_params,
+            schedule_list,
+            schedule_create,
             toggle_talk_over,
         ])
         .on_window_event(|app, event| {

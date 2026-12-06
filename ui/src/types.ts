@@ -86,6 +86,19 @@ export interface IpcError {
   message: string;
 }
 
+export interface ScheduleEvent {
+  id: number;
+  kind: string;
+  action: string;
+  assetId: number | null;
+  playlistId: number | null;
+  command: string | null;
+  priority: number;
+  startUtcMs: number;
+  endUtcMs: number | null;
+  status: string;
+}
+
 export interface DspParams {
   eqGainsDb: number[];
   compThresholdDb: number;

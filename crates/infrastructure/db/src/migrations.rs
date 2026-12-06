@@ -1,6 +1,9 @@
 use rusqlite::Connection;
 
-const MIGRATIONS: &[(i32, &str)] = &[(1, include_str!("migrations/0001_baseline.sql"))];
+const MIGRATIONS: &[(i32, &str)] = &[
+    (1, include_str!("migrations/0001_baseline.sql")),
+    (2, include_str!("migrations/0002_scheduler.sql")),
+];
 
 pub fn run(connection: &mut Connection) -> Result<(), super::DbError> {
     connection.execute_batch(

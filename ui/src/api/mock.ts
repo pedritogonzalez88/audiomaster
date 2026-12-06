@@ -8,6 +8,7 @@ import type {
   LibraryQuery,
   PlayoutSnapshot,
   RecoverySnapshot,
+  ScheduleEvent,
   TransportCommand,
 } from "../types";
 
@@ -324,6 +325,24 @@ export function mockImport(path: string, categoryId: number): Asset {
   return created;
 }
 
+export function mockScheduleList(): ScheduleEvent[] {
+  return [];
+}
+
+export function mockScheduleCreate(): ScheduleEvent {
+  return {
+    id: 1,
+    kind: "AT",
+    action: "PLAYASSET",
+    assetId: null,
+    playlistId: null,
+    command: null,
+    priority: 100,
+    startUtcMs: Date.now(),
+    endUtcMs: null,
+    status: "SCHEDULED",
+  };
+}
 export function mockDspParams(): DspParams {
   return {
     eqGainsDb: Array(10).fill(0),

@@ -12,6 +12,6 @@ pub use errors::{AppError, AppResult};
 pub use library::{Category, ImportSummary, LibraryQuery, LibraryService, ProbedMedia};
 pub use ports::{
     AuditRepository, Clock, MediaProbe, MediaRepository, PlayLogStart, PlayoutPort,
-    PlayoutSnapshot, TransportCommand,
+    PlayoutSnapshot, SchedulerRepository, TransportCommand,
 };
 pub use scheduler::SchedulerRuntime;

@@ -20,8 +20,19 @@ Estado: **en progreso** (primer incremento).
 4. Tráfico: campañas, spots, vigencia, compilación de tandas, `ad_airings`.
 5. HTH, modo AUTO/ASISTIDO, recuperación, UI de calendario, reportes.
 
+## Incremento 2 — persistencia y runtime del scheduler
+
+- Migración `0002_scheduler.sql`: columnas `status` y `end_utc_ms` + índices.
+- `application::SchedulerRepository` (insert/list/update_status).
+- `infra-db`: implementación SQLite (evento + `schedule_actions`, payload JSON).
+- Shell: carga eventos al arrancar, evalúa cada 500 ms en el ticker, encola los
+  assets disparados y marca `Done` en DB/runtime.
+- IPC: `schedule_list`, `schedule_create`.
+- UI: tipos + `api.scheduleList/scheduleCreate` + mock (panel de calendario
+  pendiente).
+
 ## Validación
 
-- `cargo test --workspace`: 62 tests, 0 fallos.
+- `cargo test --workspace`: 61 tests, 0 fallos.
 - `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all --check`: OK.
 - `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm run build`: OK.

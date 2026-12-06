@@ -1,5 +1,5 @@
 use crate::errors::AppResult;
-use domain::MediaAsset;
+use domain::{MediaAsset, ScheduleEvent, ScheduleStatus};
 use std::path::Path;
 
 /// Persistence port for the media library.
@@ -98,4 +98,11 @@ pub trait AuditRepository: Send + Sync {
         ended_reason: Option<&str>,
         interrupted: bool,
     ) -> AppResult<()>;
+}
+
+/// Persists scheduled events and their lifecycle status.
+pub trait SchedulerRepository: Send + Sync {
+    fn insert_event(&self, event: &ScheduleEvent) -> AppResult<i64>;
+    fn list_events(&self, station_id: i64) -> AppResult<Vec<ScheduleEvent>>;
+    fn update_status(&self, id: i64, status: ScheduleStatus) -> AppResult<()>;
 }
