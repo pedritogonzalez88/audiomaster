@@ -6,6 +6,7 @@
 pub mod errors;
 pub mod library;
 pub mod ports;
+pub mod rotation;
 pub mod scheduler;
 
 pub use errors::{AppError, AppResult};
@@ -14,4 +15,5 @@ pub use ports::{
     AuditRepository, Clock, MediaProbe, MediaRepository, PlayLogStart, PlayoutPort,
     PlayoutSnapshot, SchedulerRepository, TransportCommand,
 };
+pub use rotation::{RotationEngine, RotationRule};
 pub use scheduler::SchedulerRuntime;

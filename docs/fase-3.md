@@ -31,8 +31,15 @@ Estado: **en progreso** (primer incremento).
 - UI: tipos + `api.scheduleList/scheduleCreate` + mock (panel de calendario
   pendiente).
 
+## Incremento 3 — motor de rotación
+
+- `application/src/rotation.rs`: `RotationRule` (categorías, rango de BPM, peso,
+  separación, máximo por hora) y `RotationEngine` con selección ponderada
+  determinista (LCG con semilla), exclusión por separación y tope horario.
+- Tests: filtros, separación, max/hora, sin elegibles y determinismo con semilla.
+
 ## Validación
 
-- `cargo test --workspace`: 61 tests, 0 fallos.
+- `cargo test --workspace`: 66 tests, 0 fallos.
 - `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all --check`: OK.
 - `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm run build`: OK.
